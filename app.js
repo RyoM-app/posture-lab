@@ -3,6 +3,7 @@ import {READING_VERSION,READING_PAGES,READING_TEXTS_VERSION,chooseReadingText} f
 import './protocol.js?v=0.5.0';   // 進行表（CVAカメラと同じファイル）。window.POSTURE_PROTOCOL
 import {ToneDetector} from './tone-detect.js?v=0.5.0';
 const PP=window.POSTURE_PROTOCOL;
+// 0.5.0：取り直しの短い進行表（待機画面で取り直しコードを入力 → 一覧を確かめてから合図待ち）
 // 0.5.0：スクロールしても映像が上部についてくる（畳める）
 // 0.5.0：進行表 P-20261127（案内の時間が区間ごとに変わる）。モジュールの読み込みに版を付けた（古い protocol.js が残らないように）
 // 0.4.0：開始の合図。音の合図＝CVAカメラの開始の音をマイクで聞く。手動＝待機画面を2秒長押し → 10秒のカウントダウン → 0 で開始
@@ -293,8 +294,8 @@ function consume(result,p){
   // 0.4.0：進行表の区間（自分の時計で、開始の合図からの秒で決める。正式な区間は解析で CVAカメラ側と合わせる）
   const tt=state.recording?state.timetable:null;
   if(tt){const sec=(p.t-tt.t0)/1000,at=PP.segmentAt(tt.sch,sec);row.protocolSec=sec;row.label=at.seg?.label??(at.phase==='lead'?'準備':'終了');
-    row.stage=at.seg?(at.seg.nod?'nod':at.phase):(at.phase==='lead'?'prep':'done');row.step=at.seg?.step??null;row.segmentIndex=at.seg?.index??null;row.screen=state.screen??'mark';}
-  else if(state.recording){row.protocolSec=null;row.label=null;row.stage=null;row.step=null;row.segmentIndex=null;row.screen=state.screen??'mark';}
+    row.stage=at.seg?(at.seg.nod?'nod':at.phase):(at.phase==='lead'?'prep':'done');row.step=at.seg?.step??null;row.segmentIndex=at.seg?.index??null;row.screen=state.screen??'mark';row.retakeIndex=at.seg?.retakeIndex??null;}
+  else if(state.recording){row.protocolSec=null;row.label=null;row.stage=null;row.step=null;row.segmentIndex=null;row.screen=state.screen??'mark';row.retakeIndex=null;}
   state.latest=row;
   draw(result.landmarks);updateSetup(row,iris);
   if(state.recording){state.session.frames.push(row);state.dirty=true;}
@@ -598,10 +599,13 @@ function beginSession(sync=null){
   const subject=subjectForm(),stamp=new Date().toISOString().replace(/[:.]/g,'-');
   try{localStorage.setItem(SUBJECT_KEY,JSON.stringify(subject));}catch{}
   // ファイル名：P01_fixed1_posture_<時刻>
-  const id=checkSubject(subject)?`posture-${stamp}`:`${subject.id}_${subject.condition}${subject.run}_posture_${stamp}`;
+  // 取り直し（0.5.0）：元の回の名前に r1, r2… を付ける（この端末で、同じ被験者・条件・回の取り直しを数える）
+  const rtk=sync?.sch?.retake?(()=>{const key='posture-lab.retakes.v1',base=`${subject.id}_${subject.condition}${subject.run}`;let c={};try{c=JSON.parse(localStorage.getItem(key))||{};}catch{}c[base]=(c[base]||0)+1;try{localStorage.setItem(key,JSON.stringify(c));}catch{}return c[base];})():null;
+  const id=checkSubject(subject)?`posture-${stamp}`:`${subject.id}_${subject.condition}${subject.run}${rtk?`r${rtk}`:''}_posture_${stamp}`;
   const clock={dateNowMs:Date.now(),perfNowMs:performance.now(),timeOrigin:performance.timeOrigin,note:'記録開始時の Date.now() と performance.now() の組。2台の時計のずれを後で見積もるため'};
   state.session={meta:{id,version:APP_VERSION,subject,clock,createdAt:new Date().toISOString(),exports:{},timeOrigin:performance.timeOrigin,start:performance.now(),browser:navigator.userAgent,mediapipeVersion:MP_VERSION,model:MODEL,settings:state.cameraSettings,inference:state.mode,config:config(),baseline:{...state.baseline},distanceCalibration:state.calibration?{...state.calibration}:null,
     irisOcclusion:{method:n(state.baseline?.eyeOpenMinMedian)!==null?'ratio-to-baseline':'fixed',ratio:IRIS_OCCLUSION.ratio,baselineEyeOpenMin:state.baseline?.eyeOpenMinMedian??null,fixedThreshold:IRIS_OCCLUSION.fixedOpen},
+    retake:sync?.sch?.retake?{...sync.sch.retake,k:rtk,of:`${subject.id}_${subject.condition}${subject.run}`}:null,
     protocolVersion:PP.PROTOCOL_VERSION,protocolKind:sync?.kind??'none',timetable:sync?sync.sch:null,startMethod:sync?.method??'button',
     sync:sync?{method:sync.method,t0:sync.t0,t0WallMs:Date.now()-(performance.now()-sync.t0),detail:sync.detail??null,mic:state.mic?.settings??null}:null,
     holdMode:$('holdMode').value,setup:state.baseline?.setup??null,focal:(()=>{const f=focal();return {focalPx:f.f,source:f.source,resolutionMismatch:!!f.mismatch};})(),cameraCalibration:(()=>{const c=loadCameraCalibration();if(!c)return null;const{views,...rest}=c;return rest;})(),
@@ -836,7 +840,7 @@ function stopMic(){const m=state.mic;if(!m)return;state.mic=null;try{m.src.disco
 function onTone(h){
   const w=state.waiting;
   (state.toneLog??=[]).push({...h,at:performance.now(),state:w?'waiting':state.recording?'recording':'idle'});
-  if(w&&h.pattern==='start'&&w.method==='tone'&&!w.countdown){startFromSync('tone',h.onsetMs,{detection:h});return;}
+  if(w&&h.pattern==='start'&&w.method==='tone'&&!w.countdown&&!w.blocked){startFromSync('tone',h.onsetMs,{detection:h});return;}
   if(state.recording){
     if(h.pattern==='end')event('sync_tone_end',{t:h.onsetMs,detectedAt:h.detectedMs,lengths:h.lengths,gaps:h.gaps});
     else event('sync_tone_start_heard',{t:h.onsetMs,detectedAt:h.detectedMs,lengths:h.lengths,gaps:h.gaps});   // 手動で始めたあとに聞こえた開始の音など（時刻合わせの参考）
@@ -846,9 +850,10 @@ const condText=s=>`${s.id||'（IDなし）'}・${{fixed:'固定',hand:'手持ち
 const fmtDur=sec=>{const r=Math.round(sec);return `${Math.floor(r/60)}分${String(r%60).padStart(2,'0')}秒`;};
 function enterWaiting(){
   const kind=$('protocolKind').value,sch=PP.buildSchedule(kind),subj=subjectForm();
-  state.waiting={kind,sch,method:$('startMethod').value,enteredAt:performance.now(),countdown:null,timers:[]};
+  state.waiting={kind,sch,method:$('startMethod').value,enteredAt:performance.now(),countdown:null,timers:[],blocked:false,retakeDraft:null};
+  $('retakeCode').value='';$('retakeList').textContent='';$('retakeOk').hidden=true;$('retakeClear').hidden=true;
   lockSettings(true);wake();
-  $('waitCond').textContent=condText(subj);$('waitProto').textContent=`進行表 ${sch.protocolVersion}：${PP.NAMES[kind]}（全${fmtDur(sch.total)}）`;
+  $('waitCond').textContent=condText(subj);showProto(state.waiting);
   $('waitCount').hidden=true;$('waitOverlay').hidden=false;document.documentElement.classList.add('waiting');
   updateWaitUI();
   startMic().then(()=>updateWaitUI()).catch(e=>{state.micError=e.message||String(e);updateWaitUI();});
@@ -859,6 +864,7 @@ function updateWaitUI(){
   $('waitTone').classList.toggle('sel',w.method==='tone');$('waitManual').classList.toggle('sel',w.method==='manual');
   const lv=state.mic?.det.level,db=lv>0?20*Math.log10(lv):null;
   const meter=state.mic?`マイク入力 ${db===null?'—':db.toFixed(0)+' dB'}`:state.micError?`マイクを使えません（${state.micError}）`:'マイクを準備しています…';
+  if(w.blocked){$('waitStatus').textContent='取り直しコードの一覧を確かめて、「この内容で合図待ち」を押してください（それまでは開始の音に反応しません）。';return;}
   $('waitStatus').textContent=w.countdown?'カウントダウン中です。0 で CVAカメラの記録スタートを押してください。'
     :w.method==='tone'?(state.mic?`CVAカメラの開始の音を待っています（${meter}）。`:`${meter}。手動で開始してください。`)
     :`手動：下のボタンを2秒長押しすると、${SYNC.countdownSec}秒のカウントダウンが始まります（${meter}）。`;
@@ -866,6 +872,7 @@ function updateWaitUI(){
 function setWaitMethod(m){const w=state.waiting;if(!w||w.countdown)return;w.method=m;$('startMethod').value=m;updateWaitUI();}
 function startCountdown(){
   const w=state.waiting;if(!w||w.countdown)return;
+  if(w.blocked){$('waitStatus').textContent='取り直しコードの一覧を確かめて「この内容で合図待ち」を押してから開始してください。';return;}
   w.method='manual';const tEnd=performance.now()+SYNC.countdownSec*1000;w.countdown={tEnd,startedAt:performance.now()};
   $('waitCount').hidden=false;let last=null;
   const tick=()=>{if(state.waiting!==w)return;const left=Math.ceil((tEnd-performance.now())/1000);
@@ -884,6 +891,22 @@ function startFromSync(method,t0,detail){
 }
 $('waitTone').addEventListener('click',()=>setWaitMethod('tone'));$('waitManual').addEventListener('click',()=>setWaitMethod('manual'));
 $('waitCancel').addEventListener('click',()=>cancelWaiting());
+// 取り直しコード：入力 →「確かめる」で区間の一覧と合計時間を出す →「この内容で合図待ち」で短い進行表にする。確かめるまでは開始しない
+function showProto(w){const r=w.sch.retake;$('waitProto').textContent=r?`取り直し ${r.code}：${r.labels.join('・')}（${PP.NAMES[w.kind]}、全${fmtDur(w.sch.total)}）`:`進行表 ${w.sch.protocolVersion}：${PP.NAMES[w.kind]}（全${fmtDur(w.sch.total)}）`;$('waitProto').classList.toggle('retake',!!r);}
+function checkRetakeCode(){
+  const w=state.waiting;if(!w||w.countdown)return;const code=$('retakeCode').value.trim();
+  if(!code){w.blocked=false;w.retakeDraft=null;$('retakeList').textContent='';$('retakeOk').hidden=true;updateWaitUI();return;}
+  w.blocked=true;$('retakeOk').hidden=true;
+  const pr=PP.parseRetakeCode(code,w.kind);
+  if(!pr.ok){$('retakeList').innerHTML=`<span class="err">${pr.error}</span>`;updateWaitUI();return;}
+  const sch=PP.buildRetake(w.kind,pr.steps);w.retakeDraft=sch;
+  $('retakeList').innerHTML=`<b>${pr.code}</b>（${PP.NAMES[w.kind]}、全${fmtDur(sch.total)}）<ol>${sch.segments.map(g=>`<li class="${g.nod?'nod':g.inserted?'ins':''}">${g.nod?'うなずき':g.label}${g.nod?'':`（${g.holdSec}秒）`}${pr.steps.includes(g.step)&&!g.nod&&!g.inserted&&!(g.base==='first')?' ←':''}</li>`).join('')}</ol><small>← が選んだ区間。CVAカメラに表示されたコードと一覧が同じか確かめてください。</small>`;
+  $('retakeOk').hidden=false;updateWaitUI();
+}
+$('retakeCheck').addEventListener('click',checkRetakeCode);
+$('retakeCode').addEventListener('input',()=>{const w=state.waiting;if(w&&!w.countdown){w.blocked=!!$('retakeCode').value.trim();$('retakeOk').hidden=true;updateWaitUI();}});
+$('retakeOk').addEventListener('click',()=>{const w=state.waiting;if(!w||!w.retakeDraft)return;w.sch=w.retakeDraft;w.blocked=false;$('retakeOk').hidden=true;$('retakeClear').hidden=false;showProto(w);updateWaitUI();});
+$('retakeClear').addEventListener('click',()=>{const w=state.waiting;if(!w||w.countdown)return;w.sch=PP.buildSchedule(w.kind);w.retakeDraft=null;w.blocked=false;$('retakeCode').value='';$('retakeList').textContent='';$('retakeClear').hidden=true;showProto(w);updateWaitUI();});
 longPress($('waitManualStart'),startCountdown);
 $('protocolKind').addEventListener('change',updateRecordButton);
 // 進行表の区間を進め、画面を切り替え、最後に自動で停止する
@@ -892,7 +915,7 @@ setInterval(()=>{
   const tt=state.recording?state.timetable:null;if(!tt)return;
   const sec=(performance.now()-tt.t0)/1000,at=PP.segmentAt(tt.sch,sec),key=at.seg?`${at.seg.index}:${at.phase}`:at.phase;
   if(key!==tt.lastKey){tt.lastKey=key;const g=at.seg;
-    event('stage',{label:g?.label??null,stage:g?(g.nod?'nod':at.phase):(at.phase==='lead'?'prep':'done'),step:g?.step??null,index:g?.index??null,plannedSec:g?(at.phase==='hold'?g.holdStart:at.phase==='transition'?g.transStart:g.guideStart):null,sec});
+    event('stage',{retakeIndex:g?.retakeIndex??null,label:g?.label??null,stage:g?(g.nod?'nod':at.phase):(at.phase==='lead'?'prep':'done'),step:g?.step??null,index:g?.index??null,plannedSec:g?(at.phase==='hold'?g.holdStart:at.phase==='transition'?g.transStart:g.guideStart):null,sec});
   }
   // 読書の区間（hold）だけ文章を出す。区間の始まりに1ページ目、pageSec ごとに次のページへ（横にスライド）。文章の上のバーは次のページまでの残り時間
   const g=at.seg,reading=g&&g.screen==='reading'&&at.phase==='hold';

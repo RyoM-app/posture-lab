@@ -66,20 +66,64 @@
     ];
     return list.map(s => ({ ...s, guideSec: s.nod ? SEC.nodGuide : LONG_GUIDE[c].includes(s.label) ? SEC.longGuide : SEC.guide }));
   }
-  // 区間ごとの開始時刻（秒、開始の音から）を計算する
-  function buildSchedule(kind) {
-    if (kind !== 'stand' && kind !== 'dual') throw Error('進行表は stand か dual です：' + kind);
-    const segs = segments(kind), n = segs.filter(s => !s.nod).length;
-    let t = SEC.toneLead, k = 0;
+  // 区間の並び → 区間ごとの開始時刻（秒、開始の音から）。step は元の進行表の番号をそのまま使う
+  function layout(segs, kind, extra) {
+    let t = SEC.toneLead;
     const out = segs.map((s, index) => {
       const nod = !!s.nod, guide = s.guideSec, trans = nod ? 0 : SEC.trans;
-      const step = nod ? (s.nod === 'start' ? -1 : n) : k++;
-      const r = { index, label: s.label, stage: nod ? 'nod' : 'hold', step, nod: s.nod || null, base: s.base || null, screen: s.screen || 'mark', say: s.say, guideSec: guide, transSec: trans,
+      const r = { index, label: s.label, stage: nod ? 'nod' : 'hold', step: s.step, nod: s.nod || null, base: s.base || null, screen: s.screen || 'mark', say: s.say, guideSec: guide, transSec: trans,
         guideStart: +t.toFixed(3), transStart: +(t + guide).toFixed(3), holdStart: +(t + guide + trans).toFixed(3), holdSec: s.sec, end: +(t + guide + trans + s.sec).toFixed(3) };
+      if (s.retakeIndex !== undefined) { r.retakeIndex = s.retakeIndex; r.inserted = !!s.inserted; }
       t = r.end; return r;
     });
     const endToneAt = +(t + SEC.endToneGap).toFixed(3), stopAt = +(endToneAt + SEC.stopAfterEndTone).toFixed(3);
-    return { protocolVersion: PROTOCOL_VERSION, kind, segments: out, endToneAt, stopAt, total: stopAt, sec: { ...SEC }, tones: TONES };
+    return { protocolVersion: PROTOCOL_VERSION, kind, segments: out, endToneAt, stopAt, total: stopAt, sec: { ...SEC }, tones: TONES, ...extra };
+  }
+  // 元の進行表の区間に step を付ける（うなずきは −1 と 区間の数）
+  function numbered(kind) {
+    const segs = segments(kind), n = segs.filter(s => !s.nod).length; let k = 0;
+    return segs.map(s => ({ ...s, step: s.nod ? (s.nod === 'start' ? -1 : n) : k++ }));
+  }
+  function buildSchedule(kind) {
+    if (kind !== 'stand' && kind !== 'dual') throw Error('進行表は stand か dual です：' + kind);
+    return layout(numbered(kind), kind, {});
+  }
+  // ---- 取り直しの短い進行表（P-20261127 から）
+  // 開始の音 → うなずき → 最初の基準(10) → [基準(6) → 選んだ区間] × 選んだ数 → 基準(6) → うなずき → 終了の音
+  // ・姿勢の前には必ず基準を入れる（直前が基準なら入れない）。選んだ区間が基準なら、その前に基準を足さない（二重にしない）
+  // ・最後のうなずきの前にも基準（直前が基準でなければ。0.7.0 で、姿勢のままうなずくと検出できなかったため）
+  // ・同じ区間を何度選んでもよい（追加の収録）。「続きから再開」は、止まった区間から最後までを選ぶ
+  // ・label・step・読み上げ・案内の時間・読書の画面は、元の進行表の区間と同じ。取り直しの中の順番は retakeIndex
+  function selectable(kind) { return numbered(kind).filter(s => !s.nod).map(s => ({ step: s.step, label: s.label, sec: s.sec })); }
+  function retakeCode(steps) { return 'R-' + steps.map(s => String(s).padStart(2, '0')).join(''); }
+  function parseRetakeCode(code, kind) {
+    const m = /^R-?((?:\d{2})+)$/.exec(String(code || '').trim().toUpperCase().replace(/\s/g, ''));
+    if (!m) return { ok: false, error: '取り直しコードは「R-」のあとに2桁ずつの数字です（例 R-0412）' };
+    const steps = m[1].match(/\d{2}/g).map(Number), max = selectable(kind).length - 1, bad = steps.filter(s => s > max);
+    if (bad.length) return { ok: false, error: `${NAMES[kind]}の進行表にない区間の番号です：${bad.join('、')}（0〜${max}）` };
+    return { ok: true, steps, code: retakeCode(steps) };
+  }
+  function buildRetake(kind, steps) {
+    if (kind !== 'stand' && kind !== 'dual') throw Error('進行表は stand か dual です：' + kind);
+    const all = numbered(kind), byStep = Object.fromEntries(all.filter(s => !s.nod).map(s => [s.step, s]));
+    if (!steps.length || steps.some(s => !byStep[s])) throw Error('区間の番号が正しくありません：' + steps.join(','));
+    const nodStart = all[0], nodEnd = all[all.length - 1], first = all.find(s => s.base === 'first');
+    const prevBase = step => { for (let k = step - 1; k >= 0; k--) if (byStep[k].label === '基準') return byStep[k]; return first; };
+    const lastBase = [...all].reverse().find(s => s.label === '基準');
+    const out = [{ ...nodStart }, { ...first }]; const isBase = s => s.label === '基準';
+    for (const st of steps) {
+      const g = byStep[st];
+      if (isBase(g)) { if (out[out.length - 1].step !== g.step) out.push({ ...g, selected: true }); continue; }   // 選んだ基準はそのまま入れる（直前が同じ基準のときだけ省く）
+      if (!isBase(out[out.length - 1])) { const b = prevBase(st); out.push({ ...b, sec: SEC.base, base: 'middle', inserted: true }); }
+      out.push({ ...g, selected: true });
+    }
+    if (!isBase(out[out.length - 1])) out.push({ ...lastBase, sec: SEC.base, base: 'middle', inserted: true });
+    out.push({ ...nodEnd });
+    // 最初の基準は1回だけ「first」（CVAカメラの戻れたかの正解）。2回目以降は middle
+    let seenFirst = false; for (const s of out) if (s.base === 'first') { if (seenFirst) s.base = 'middle'; seenFirst = true; }
+    out.forEach((s, i) => { s.retakeIndex = i; });
+    const code = retakeCode(steps);
+    return layout(out, kind, { retake: { code, steps, labels: steps.map(s => byStep[s].label), fromProtocolVersion: PROTOCOL_VERSION, version: `${PROTOCOL_VERSION}/${code}` } });
   }
   // ある時刻（秒、開始の音から）にいる区間と、その中の段階（guide | transition | hold）
   function segmentAt(schedule, tSec) {
@@ -87,7 +131,7 @@
     return { seg: null, phase: tSec < schedule.segments[0].guideStart ? 'lead' : tSec < schedule.stopAt ? 'ending' : 'done' };
   }
   const NAMES = { stand: '固定（スタンド）', dual: '手持ち' };
-  const api = { PROTOCOL_VERSION, SEC, TONES, SAY, LONG_GUIDE, NAMES, buildSchedule, segmentAt };
+  const api = { PROTOCOL_VERSION, SEC, TONES, SAY, LONG_GUIDE, NAMES, buildSchedule, segmentAt, buildRetake, retakeCode, parseRetakeCode, selectable };
   root.POSTURE_PROTOCOL = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : window);

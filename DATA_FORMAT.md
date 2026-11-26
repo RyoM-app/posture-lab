@@ -10,7 +10,12 @@
 | `meta.timetable.segments[]` | `guideSec`・`transSec` | 区間ごとの案内・移行の秒数（案内は3秒か5秒） |
 | `meta.timetable.sec` | `longGuide` | 5 |
 
-列とイベントは増えていない。区間の開始時刻はその記録の `timetable` から読むこと（手持ちは P-20261119 と時刻が違う）。
+| `meta` | `retake` | 取り直しの回だけ：`{code, steps, labels, fromProtocolVersion, version, k, of}`（`of` は元の回の名前 例 `P03_hand3`）。ふつうの回は `null` |
+| `meta.timetable` | `retake`・`segments[].retakeIndex`・`segments[].inserted` | 取り直しの回は短い進行表 |
+| `frames` | `retakeIndex` | 取り直しの回の中での区間の順番。取り直し以外は `null` |
+| `events` | `stage` の `retakeIndex` | 同じ |
+
+区間の開始時刻はその記録の `timetable` から読むこと（手持ちは P-20261119 と時刻が違う）。取り直しの回は、CVAカメラの記録と `meta.retake.code` と時刻で組にする。
 
 ## 0.4.0 で増えたもの
 

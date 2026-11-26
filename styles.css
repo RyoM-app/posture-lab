@@ -60,3 +60,12 @@ html.waiting,html.waiting body{overflow:hidden;overscroll-behavior:none}
 .pin-toggle.folded{top:6px;right:10px}
 .pin-toggle[hidden]{display:none}
 html.recording .pin-toggle,html.waiting .pin-toggle{display:none}
+
+/* 0.5.0：取り直しコード（待機画面） */
+.wait-retake{width:min(100%,30em);text-align:left;background:#173a46;border-radius:12px;padding:8px 12px;font-size:13px}
+.wait-retake summary{color:#ffd34d;font-size:14px}
+.wait-retake-row{display:flex;gap:8px;margin:8px 0}.wait-retake-row input{flex:1;width:auto;font-size:20px;letter-spacing:.08em;text-transform:uppercase}
+.wait-retake-list{color:#e6f0f2;max-height:30vh;overflow:auto}.wait-retake-list ol{margin:6px 0;padding-left:22px}.wait-retake-list li.nod{color:#9fb6bd}.wait-retake-list li.ins{color:#b6c9ce}
+.wait-retake-list .err{color:#ff9a7a;font-weight:700}.wait-retake-list small{color:#b6c9ce}
+.wait-proto.retake{color:#ff9a7a}
+.wait-overlay{overflow:auto;justify-content:flex-start;padding-top:calc(24px + env(safe-area-inset-top))}
