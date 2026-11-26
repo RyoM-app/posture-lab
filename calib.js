@@ -1,6 +1,6 @@
 // カメラ校正（ChArUco、OpenCV.js）。校正画面を開いたときだけ読み込む。
 // 推定するのは焦点距離 f（画素）だけ：主点＝画像の中心、fx＝fy、ゆがみ0 に固定する（角が12個と少ないため）。
-import { estimateFocal, viewPose, rotationAngleDeg } from './calib-math.js';
+import { estimateFocal, viewPose, rotationAngleDeg } from './calib-math.js?v=0.5.0';
 
 export const OPENCV_VERSION = '4.12.0-release.1';
 export const OPENCV_URL = `https://cdn.jsdelivr.net/npm/@techstark/opencv-js@${OPENCV_VERSION}/dist/opencv.js`;

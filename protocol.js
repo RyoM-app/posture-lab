@@ -4,11 +4,13 @@
 // 声かけを出すのは CVAカメラだけ。posture-lab は画面（目印／読書）だけを切り替える。
 (function (root) {
   'use strict';
-  const PROTOCOL_VERSION = 'P-20261119';
+  // P-20261127：読み上げの文を見直し、長い文の区間は案内を5秒にした（区間名は変えていない）
+  const PROTOCOL_VERSION = 'P-20261127';
   // 秒数（すべてここで決める）
   const SEC = {
     toneLead: 1.5,      // 開始の音の鳴り始め → 最初の区間（うなずき）の案内まで
     guide: 3,           // 各区間の前の案内（声かけ）
+    longGuide: 5,       // 文が長い区間の案内（手持ちの基準・悪い姿勢・手持ちの目線・手持ちの顎）
     trans: 3,           // 案内のあと、姿勢を変える時間
     nodGuide: 3,        // うなずきの声かけ（移行の時間はなし）
     nod: 6,             // うなずき
@@ -28,19 +30,21 @@
     end: [[2500, 0.2], [1500, 0.2], [2500, 0.2]],
     gain: 0.6,
   };
+  // 読み上げ（P-20261127）。基準は最初・途中とも同じ文（「基準」という言葉は被験者に説明していないため）
   const SAY = {
     nod: '大きく、素早く1回うなずいてください',
-    base0: { stand: '姿勢を正して、画面を見てください', hand: '姿勢を正して、スマホを目の高さに持ってください' },
-    base: { stand: '基準の姿勢に戻ってください', hand: '基準の姿勢に戻って、スマホを目の高さに持ってください' },
-    natural: '普段スマホを見るときの、楽な姿勢になってください',
-    down: { stand: '画面を見たまま、あごを引くようにうつむいてください', hand: 'スマホを胸の高さに下げて、うつむいて画面を見てください' },
-    chin: { stand: '画面を見たまま、顎を前に突き出してください', hand: 'スマホを胸の高さに下げて、顎を前に突き出して画面を見てください' },
-    slouch: { stand: '猫背になってください', hand: 'スマホを胸の高さに下げて、猫背になってください' },
-    gaze: { stand: '頭は動かさず、目線だけを下げてください', hand: 'スマホを胸の高さに下げて、頭は動かさず、目線だけで画面を見てください' },
+    base: { stand: '姿勢を正して、画面を見てください', hand: '姿勢を正して、首を曲げずに画面が見えるように、スマホを顔の正面に持ってください' },
+    natural: '普段スマホを見る時のような、楽な姿勢をとってください',
+    down: { stand: '画面を見たまま、あごを引くようにうつむいてください', hand: 'スマホを下げて、うつむいて画面を見てください' },
+    chin: { stand: '画面を見たまま、顔を前に突き出して、画面に近づけてください', hand: 'スマホの位置はそのままで、顔を前に突き出して、画面に近づけてください' },
+    slouch: { stand: '画面を見たまま、猫背になってください', hand: 'スマホを楽な位置に持って、猫背になってください' },
+    gaze: { stand: '頭は動かさず、目線だけを下げてください', hand: '頭は動かさず、スマホだけを下げて、目線だけで画面を見てください' },
     device: '頭は動かさず、スマホだけをゆっくり上下に動かしてください',
-    bad: '画面を見たまま、自分にとって一番悪いと思う姿勢になってください',
+    bad: { stand: '背もたれには寄りかからずに、普段パソコンを使うときについとってしまう、悪い姿勢をとってください', hand: '背もたれには寄りかからずに、普段スマホを見るときについとってしまう、悪い姿勢をとってください' },
     reading: '画面の文章を読んでください。姿勢は気にしなくて大丈夫です',
   };
+  // 案内を長く（SEC.longGuide）する区間：[区間の名前, 固定でも長くするか]。手持ちは文が長い区間すべて
+  const LONG_GUIDE = { stand: ['悪い姿勢'], hand: ['基準', '悪い姿勢', '目線だけ下げる', '顎を突き出す'] };
   // 区間の並び（kind = 'stand'：固定、'dual'：手持ち）。screen は posture-lab の画面（mark：中央の目印、reading：読書の文章）
   function segments(kind) {
     const c = kind === 'dual' ? 'hand' : 'stand', pick = x => typeof x === 'string' ? x : x[c];
@@ -48,19 +52,19 @@
     const P = (label, say) => ({ label, sec: SEC.posture, say: pick(say) });
     const list = [
       { label: 'うなずき', nod: 'start', sec: SEC.nod, say: SAY.nod },
-      { label: '基準', sec: SEC.firstBase, say: pick(SAY.base0), base: 'first' },
+      { label: '基準', sec: SEC.firstBase, say: pick(SAY.base), base: 'first' },
       { label: '自然', sec: SEC.natural, say: SAY.natural }, B,
       P('うつむく', SAY.down), B,
       P('顎を突き出す', SAY.chin), B,
       P('猫背', SAY.slouch), B,
       P('目線だけ下げる', SAY.gaze), B,
       ...(kind === 'dual' ? [P('端末だけ動かす', SAY.device), B] : []),
-      { label: '悪い姿勢', sec: SEC.bad, say: SAY.bad }, B,
+      { label: '悪い姿勢', sec: SEC.bad, say: pick(SAY.bad) }, B,
       { label: '読書', sec: SEC.reading, say: SAY.reading, screen: 'reading' }, B,
       { label: '自然', sec: SEC.natural, say: SAY.natural }, B,
       { label: 'うなずき', nod: 'end', sec: SEC.nod, say: SAY.nod },
     ];
-    return list.map(s => ({ ...s }));
+    return list.map(s => ({ ...s, guideSec: s.nod ? SEC.nodGuide : LONG_GUIDE[c].includes(s.label) ? SEC.longGuide : SEC.guide }));
   }
   // 区間ごとの開始時刻（秒、開始の音から）を計算する
   function buildSchedule(kind) {
@@ -68,9 +72,9 @@
     const segs = segments(kind), n = segs.filter(s => !s.nod).length;
     let t = SEC.toneLead, k = 0;
     const out = segs.map((s, index) => {
-      const nod = !!s.nod, guide = nod ? SEC.nodGuide : SEC.guide, trans = nod ? 0 : SEC.trans;
+      const nod = !!s.nod, guide = s.guideSec, trans = nod ? 0 : SEC.trans;
       const step = nod ? (s.nod === 'start' ? -1 : n) : k++;
-      const r = { index, label: s.label, stage: nod ? 'nod' : 'hold', step, nod: s.nod || null, base: s.base || null, screen: s.screen || 'mark', say: s.say,
+      const r = { index, label: s.label, stage: nod ? 'nod' : 'hold', step, nod: s.nod || null, base: s.base || null, screen: s.screen || 'mark', say: s.say, guideSec: guide, transSec: trans,
         guideStart: +t.toFixed(3), transStart: +(t + guide).toFixed(3), holdStart: +(t + guide + trans).toFixed(3), holdSec: s.sec, end: +(t + guide + trans + s.sec).toFixed(3) };
       t = r.end; return r;
     });
@@ -83,7 +87,7 @@
     return { seg: null, phase: tSec < schedule.segments[0].guideStart ? 'lead' : tSec < schedule.stopAt ? 'ending' : 'done' };
   }
   const NAMES = { stand: '固定（スタンド）', dual: '手持ち' };
-  const api = { PROTOCOL_VERSION, SEC, TONES, SAY, NAMES, buildSchedule, segmentAt };
+  const api = { PROTOCOL_VERSION, SEC, TONES, SAY, LONG_GUIDE, NAMES, buildSchedule, segmentAt };
   root.POSTURE_PROTOCOL = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : window);

@@ -1,14 +1,15 @@
-import {rad,deg,clamp,median,sd,mean,faceRotation,headInclination,headInclinationFromUp,measureIris,upFromOrientation,upFromGravity,IRIS_POINTS} from './geometry.js';
-import {READING_VERSION,READING_PAGES,READING_TEXTS_VERSION,chooseReadingText} from './reading.js';
-import './protocol.js';   // 進行表（CVAカメラと同じファイル）。window.POSTURE_PROTOCOL
-import {ToneDetector} from './tone-detect.js';
+import {rad,deg,clamp,median,sd,mean,faceRotation,headInclination,headInclinationFromUp,measureIris,upFromOrientation,upFromGravity,IRIS_POINTS} from './geometry.js?v=0.5.0';
+import {READING_VERSION,READING_PAGES,READING_TEXTS_VERSION,chooseReadingText} from './reading.js?v=0.5.0';
+import './protocol.js?v=0.5.0';   // 進行表（CVAカメラと同じファイル）。window.POSTURE_PROTOCOL
+import {ToneDetector} from './tone-detect.js?v=0.5.0';
 const PP=window.POSTURE_PROTOCOL;
+// 0.5.0：進行表 P-20261127（案内の時間が区間ごとに変わる）。モジュールの読み込みに版を付けた（古い protocol.js が残らないように）
 // 0.4.0：開始の合図。音の合図＝CVAカメラの開始の音をマイクで聞く。手動＝待機画面を2秒長押し → 10秒のカウントダウン → 0 で開始
 const SYNC={countdownSec:10,toneSamples:2048};
 
 const $=id=>document.getElementById(id), video=$('video'),canvas=$('overlay'),ctx=canvas.getContext('2d');
 const MP_VERSION='1.0.1';
-const APP_VERSION='0.4.0';
+const APP_VERSION='0.5.0';
 const MODEL='https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task';
 const BASE=`https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MP_VERSION}`;
 const n=x=>typeof x==='number'&&Number.isFinite(x)?x:null;
@@ -387,7 +388,7 @@ async function startCalibration(){
   $('calibStart').disabled=true;$('calibCancel').disabled=false;
   $('calibStatus').textContent='OpenCV.js を読み込んでいます（初回は数十秒かかります）…';
   try{
-    const mod=await import('./calib.js'),{cv}=await mod.loadOpenCV();
+    const mod=await import('./calib.js?v=0.5.0'),{cv}=await mod.loadOpenCV();
     if(!state.running)return;
     const w=video.videoWidth,h=video.videoHeight,fGuess=w/(2*Math.tan(rad(60)/2));
     const grab=document.createElement('canvas');grab.width=w;grab.height=h;
@@ -820,7 +821,7 @@ async function startMic(){
   const det=new ToneDetector(ctx.sampleRate,{start:PP.TONES.start.map(x=>x[0]),end:PP.TONES.end.map(x=>x[0])});
   const onChunk=(samples,tEnd)=>{for(const h of det.push(samples,tEnd))onTone(h);};
   let node,mode;
-  try{await ctx.audioWorklet.addModule('tone-worklet.js?v=0.4.0');node=new AudioWorkletNode(ctx,'tone-tap');mode='audioworklet';
+  try{await ctx.audioWorklet.addModule('tone-worklet.js?v=0.5.0');node=new AudioWorkletNode(ctx,'tone-tap');mode='audioworklet';
     // 塊の最後の標本の時刻 ＝ いま −（音の時計の現在 − その標本の時刻）
     node.port.onmessage=e=>onChunk(e.data.samples,performance.now()-(ctx.currentTime-e.data.endFrame/ctx.sampleRate)*1000);}
   catch{node=ctx.createScriptProcessor(SYNC.toneSamples,1,1);mode='scriptprocessor';node.onaudioprocess=e=>onChunk(Float32Array.from(e.inputBuffer.getChannelData(0)),performance.now());}
@@ -841,7 +842,7 @@ function onTone(h){
   }
 }
 const condText=s=>`${s.id||'（IDなし）'}・${{fixed:'固定',hand:'手持ち',practice:'練習'}[s.condition]||s.condition}・${s.run??'?'}回目`;
-const fmtDur=sec=>`${Math.floor(sec/60)}分${String(Math.round(sec%60)).padStart(2,'0')}秒`;
+const fmtDur=sec=>{const r=Math.round(sec);return `${Math.floor(r/60)}分${String(r%60).padStart(2,'0')}秒`;};
 function enterWaiting(){
   const kind=$('protocolKind').value,sch=PP.buildSchedule(kind),subj=subjectForm();
   state.waiting={kind,sch,method:$('startMethod').value,enteredAt:performance.now(),countdown:null,timers:[]};

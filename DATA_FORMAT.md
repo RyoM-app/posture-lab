@@ -1,6 +1,16 @@
-# posture-lab の記録の形式（0.4.0）
+# posture-lab の記録の形式（0.5.0）
 
 対象：posture-lab 0.3.2（2026-11-15）。旧形式は 0.3.1、0.3.0、0.2.1、0.2.0（dual_test3）と 0.1.1（dual_test1・2）。
+
+## 0.5.0 で変わったもの
+
+| どこ | キー | 中身 |
+|---|---|---|
+| `meta.protocolVersion` | 値 | `"P-20261127"` |
+| `meta.timetable.segments[]` | `guideSec`・`transSec` | 区間ごとの案内・移行の秒数（案内は3秒か5秒） |
+| `meta.timetable.sec` | `longGuide` | 5 |
+
+列とイベントは増えていない。区間の開始時刻はその記録の `timetable` から読むこと（手持ちは P-20261119 と時刻が違う）。
 
 ## 0.4.0 で増えたもの
 
