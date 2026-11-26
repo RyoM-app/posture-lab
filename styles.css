@@ -52,3 +52,11 @@ html.waiting,html.waiting body{overflow:hidden;overscroll-behavior:none}
 #readingText.slide{animation:pageSlide .45s ease-out}
 @keyframes pageSlide{from{transform:translateX(60%);opacity:0}to{transform:none;opacity:1}}
 .rec-reading{overflow:hidden}
+
+/* 0.5.0：スクロールしても映像が上部についてくる（畳める）。計測画面（z-index 50）・待機画面（55）より下 */
+.preview.pinned{position:fixed;top:0;left:50%;transform:translateX(-50%);height:34vh;width:auto;max-height:none;aspect-ratio:3/4;z-index:40;border-radius:0 0 12px 12px;box-shadow:0 6px 18px #0004}
+.preview.pin-folded{display:none}
+.pin-toggle{position:fixed;top:calc(34vh - 40px);right:max(10px,calc(50% - 12.75vh + 6px));z-index:41;min-height:32px;padding:4px 10px;font-size:12px;background:#102c36d9;color:#fff;border-color:#4c6a73}
+.pin-toggle.folded{top:6px;right:10px}
+.pin-toggle[hidden]{display:none}
+html.recording .pin-toggle,html.waiting .pin-toggle{display:none}

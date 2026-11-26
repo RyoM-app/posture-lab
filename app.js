@@ -3,6 +3,7 @@ import {READING_VERSION,READING_PAGES,READING_TEXTS_VERSION,chooseReadingText} f
 import './protocol.js?v=0.5.0';   // 進行表（CVAカメラと同じファイル）。window.POSTURE_PROTOCOL
 import {ToneDetector} from './tone-detect.js?v=0.5.0';
 const PP=window.POSTURE_PROTOCOL;
+// 0.5.0：スクロールしても映像が上部についてくる（畳める）
 // 0.5.0：進行表 P-20261127（案内の時間が区間ごとに変わる）。モジュールの読み込みに版を付けた（古い protocol.js が残らないように）
 // 0.4.0：開始の合図。音の合図＝CVAカメラの開始の音をマイクで聞く。手動＝待機画面を2秒長押し → 10秒のカウントダウン → 0 で開始
 const SYNC={countdownSec:10,toneSamples:2048};
@@ -905,4 +906,17 @@ setInterval(()=>{
   }else if(state.screen!=='mark'){setScreen('mark');tt.page=null;$('readingText').textContent='';event('reading_end',{sec});}
   if(sec>=tt.sch.stopAt)endRecord('protocol_end');
 },20);
+// ---- 0.5.0：設定を下にスクロールして映像が見えなくなったら、映像を画面の上部に小さく固定する。畳める（状態を覚える）。計測画面・待機画面には影響しない
+function pinPreview(el,key){
+  const holder=document.createElement('div');holder.className='pin-holder';el.parentNode.insertBefore(holder,el);holder.appendChild(el);
+  const btn=document.createElement('button');btn.type='button';btn.className='pin-toggle';btn.hidden=true;document.body.appendChild(btn);
+  let pinned=false,folded=false;try{folded=localStorage.getItem(key)==='1';}catch{}
+  const apply=()=>{el.classList.toggle('pinned',pinned&&!folded);el.classList.toggle('pin-folded',pinned&&folded);btn.hidden=!pinned;btn.textContent=folded?'▼ 映像を表示':'▲ 映像を畳む';btn.classList.toggle('folded',folded);};
+  const check=()=>{const cl=document.documentElement.classList,r=holder.getBoundingClientRect(),want=r.bottom<60&&!cl.contains('recording')&&!cl.contains('waiting');
+    if(want!==pinned){holder.style.minHeight=want?holder.offsetHeight+'px':'';pinned=want;apply();}};
+  btn.addEventListener('click',()=>{folded=!folded;try{localStorage.setItem(key,folded?'1':'0');}catch{}apply();});
+  addEventListener('scroll',check,{passive:true});addEventListener('resize',check);new MutationObserver(check).observe(document.documentElement,{attributes:true,attributeFilter:['class']});
+  check();
+}
+pinPreview(document.querySelector('.camera-card .preview'),'posture-lab.previewFolded');
 window.__pl=state;   // 動作確認用
