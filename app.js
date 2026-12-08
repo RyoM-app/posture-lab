@@ -1,8 +1,10 @@
-import {rad,deg,clamp,median,sd,mean,faceRotation,headInclination,headInclinationFromUp,measureIris,upFromOrientation,upFromGravity,IRIS_POINTS} from './geometry.js?v=0.5.0';
-import {READING_VERSION,READING_PAGES,READING_TEXTS_VERSION,chooseReadingText} from './reading.js?v=0.5.0';
-import './protocol.js?v=0.5.0';   // 進行表（CVAカメラと同じファイル）。window.POSTURE_PROTOCOL
-import {ToneDetector} from './tone-detect.js?v=0.5.0';
+import {rad,deg,clamp,median,sd,mean,faceRotation,headInclination,headInclinationFromUp,measureIris,upFromOrientation,upFromGravity,IRIS_POINTS} from './geometry.js?v=0.6.0';
+import {READING_VERSION,READING_PAGES,READING_TEXTS_VERSION,chooseReadingText} from './reading.js?v=0.6.0';
+import './protocol.js?v=0.6.0';   // 進行表（CVAカメラと同じファイル）。window.POSTURE_PROTOCOL
+import {ToneDetector} from './tone-detect.js?v=0.6.0';
+import {createEstimator,makeBaseline,ipdPx as estIpdPx,ESTIMATE_DEFAULTS} from './estimate.js?v=0.6.0';   // 推定の共通モジュール（posture-vection-lab と同じファイル）
 const PP=window.POSTURE_PROTOCOL;
+// 0.6.0：進行表 P-20261208（手持ちに「腕を伸ばす」）。推定の共通モジュール estimate.js：耳珠の移動 ΔT（前・上、cm）と頭の前傾の変化 Δh を、フレームごとに記録に足す（画面は変えない。CVA は解析で計算する）
 // 0.5.0：取り直しの短い進行表（待機画面で取り直しコードを入力 → 一覧を確かめてから合図待ち）
 // 0.5.0：スクロールしても映像が上部についてくる（畳める）
 // 0.5.0：進行表 P-20261127（案内の時間が区間ごとに変わる）。モジュールの読み込みに版を付けた（古い protocol.js が残らないように）
@@ -11,7 +13,7 @@ const SYNC={countdownSec:10,toneSamples:2048};
 
 const $=id=>document.getElementById(id), video=$('video'),canvas=$('overlay'),ctx=canvas.getContext('2d');
 const MP_VERSION='1.0.1';
-const APP_VERSION='0.5.0';
+const APP_VERSION='0.6.0';
 const MODEL='https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task';
 const BASE=`https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MP_VERSION}`;
 const n=x=>typeof x==='number'&&Number.isFinite(x)?x:null;
@@ -296,6 +298,8 @@ function consume(result,p){
   if(tt){const sec=(p.t-tt.t0)/1000,at=PP.segmentAt(tt.sch,sec);row.protocolSec=sec;row.label=at.seg?.label??(at.phase==='lead'?'準備':'終了');
     row.stage=at.seg?(at.seg.nod?'nod':at.phase):(at.phase==='lead'?'prep':'done');row.step=at.seg?.step??null;row.segmentIndex=at.seg?.index??null;row.screen=state.screen??'mark';row.retakeIndex=at.seg?.retakeIndex??null;}
   else if(state.recording){row.protocolSec=null;row.label=null;row.stage=null;row.step=null;row.segmentIndex=null;row.screen=state.screen??'mark';row.retakeIndex=null;}
+  // 0.6.0：推定（estimate.js）。列は記録中のすべてのフレームに付ける（基準の値が決まる前は ipdPx 以外 null）
+  if(state.recording)Object.assign(row,estimateRow(row,p.t));
   state.latest=row;
   draw(result.landmarks);updateSetup(row,iris);
   if(state.recording){state.session.frames.push(row);state.dirty=true;}
@@ -390,7 +394,7 @@ async function startCalibration(){
   $('calibStart').disabled=true;$('calibCancel').disabled=false;
   $('calibStatus').textContent='OpenCV.js を読み込んでいます（初回は数十秒かかります）…';
   try{
-    const mod=await import('./calib.js?v=0.5.0'),{cv}=await mod.loadOpenCV();
+    const mod=await import('./calib.js?v=0.6.0'),{cv}=await mod.loadOpenCV();
     if(!state.running)return;
     const w=video.videoWidth,h=video.videoHeight,fGuess=w/(2*Math.tan(rad(60)/2));
     const grab=document.createElement('canvas');grab.width=w;grab.height=h;
@@ -461,6 +465,33 @@ function startCollection(type){
 $('baseline').addEventListener('click',()=>startCollection('baseline'));
 $('calibrate').addEventListener('click',()=>startCollection('distance'));
 $('clearCalibration').addEventListener('click',()=>{state.calibration=null;$('calibrationStatus').textContent='校正を解除しました。画角を仮定した概算に戻ります。';});
+// ---- 0.6.0：推定の共通モジュール（estimate.js）。posture-lab は、耳珠の移動 ΔT と Δh を記録に足すだけ（L と CVA₀ は入力しない）
+// 基準の値（h₀・β₀・IPD_mm・Z₀・y₀）：進行表があれば、最初の基準の最後の5秒（compare.py と同じ）。進行表なしなら「この姿勢を基準にする」の3秒
+const estInput=(r,hcol)=>({h:r[hcol],beta:r.deviceTiltFBDeg,focalPx:r.focalPx,zFocalCm:r.zFocalCm,eyeOffsetYPx:r.eyeOffsetYPx,occluded:!!r.irisOccluded,
+  ipdPx:estIpdPx(r.iris468X,r.iris468Y,r.iris473X,r.iris473Y,r.yaw)});
+function startEstimate(sync){
+  const meta=state.session.meta,stand=meta.holdMode==='stand',first=sync?.sch?.segments.find(x=>x.base==='first')??null;
+  const hcol=stand&&first&&state.baseline?.up?'headInclinationFixedUp':'headInclinationRaw';
+  const est=createEstimator({mode:stand?'fixed':'hand'});
+  state.est={est,hcol,first,tried:false};
+  if(!first){est.setBaseline(state.baseline?.est??null);state.est.tried=true;}
+  meta.estimate={...est.describe(),hColumn:hcol,baselineSource:first?'protocol_first_base':'button_baseline',
+    columns:{ipdPx:'眼間距離（画素、yaw 補正）',zIpdCm:'眼間距離から求めた目までの距離（cm）',estDTxCm:'耳珠の移動 ΔT の前向きの成分（cm）',estDTzCm:'ΔT の上向きの成分（cm）',estDhDeg:'頭の前傾の変化 h − h₀（度、下向きが＋）',estMode:'fixed（固定）｜hand（手持ち）'},
+    note:'CVA は記録していない。解析で cvaFixed = atan2(L sin cva0 + estDTzCm, L cos cva0 + estDTxCm)、cvaHand = cva0 − k × estDhDeg を計算する'};
+  if(!first)event(est.baseline?'estimate_baseline':'estimate_baseline_failed',{source:'button_baseline',baseline:est.baseline});
+}
+function estimateRow(row,t){
+  const e=state.est;if(!e)return {};
+  if(!e.tried&&e.first&&row.protocolSec>=e.first.end){   // 最初の基準が終わったところで、基準の値を決める
+    e.tried=true;
+    const a=Math.max(e.first.holdStart,e.first.end-ESTIMATE_DEFAULTS.baseWindowSec),fr=state.session.frames.filter(r=>r.protocolSec>=a&&r.protocolSec<=e.first.end);
+    const b=e.est.setBaseline(makeBaseline(fr.map(r=>estInput(r,e.hcol)),'protocol_first_base'));
+    state.session.meta.estimate={...state.session.meta.estimate,...e.est.describe()};
+    event(b?'estimate_baseline':'estimate_baseline_failed',{source:'protocol_first_base',fromSec:a,toSec:e.first.end,frames:fr.length,baseline:b});
+  }
+  const o=e.est.frame(t,estInput(row,e.hcol));
+  return {ipdPx:o.ipdPx,zIpdCm:o.zIpdCm,estDTxCm:o.estDTxCm,estDTzCm:o.estDTzCm,estDhDeg:o.estDhDeg,estMode:o.estMode};
+}
 function collectFrame(row){
   const c=state.collect;if(!c)return;
   const centered=Math.abs(row.eyeX-.5)<.12&&Math.abs(row.eyeY-.5)<.15;
@@ -481,6 +512,7 @@ function collectFrame(row){
     state.baseline={t:performance.now(),irisPx,head,frames:rows.length,validImuFrames:heads.length,...config(),up:un>0?uv.map(x=>x/un):null,eyeOpenMinMedian:md('eyeOpenMin'),
       setup:{mode:$('holdMode').value,targetCm:Number($('targetDistance').value)||40,passedAtStart:!!sl?.passed,tiltLRDeg:md('deviceTiltLRDeg'),tiltFBDeg:md('deviceTiltFBDeg'),
         heightOffsetCm:irisPx>0&&md('eyeOffsetYPx')!==null?md('eyeOffsetYPx')*SETUP.irisMm/irisPx/10:null,distanceCm:md('zFocalCm'),focalPx:md('focalPx'),focalSource:rows.at(-1).focalSource,irisMmAssumed:SETUP.irisMm,tolerances:{...SETUP}}};
+    state.baseline.est=makeBaseline(rows.map(r=>estInput(r,'headInclinationRaw')),'button_baseline');   // 0.6.0：進行表なしの記録で使う基準の値
     $('baselineStatus').textContent=head===null?'基準取得済み。ただしIMU不足のため距離比のみ。IMU許可後に取り直してください。':`基準取得済み（${rows.length}フレーム）。表示を基準からの変化に切り替えました。`;
     status(head===null?'基準の距離比を記録しました。頭部補正にはIMUの受信が必要です。':'基準を記録しました。姿勢や端末の向きをゆっくり変えてください。');
   }else{
@@ -616,7 +648,7 @@ function beginSession(sync=null){
   state.timetable=sync?{sch:sync.sch,t0:sync.t0,method:sync.method,lastKey:null,page:null}:null;state.screen='mark';
   if(sync){const rt=chooseReadingText(subject.id,subject.run);state.timetable.reading=rt;   // 0.4.0：読書の区間だけ表示する文章（被験者・回で選ぶ）
     state.session.meta.reading={version:READING_TEXTS_VERSION,textId:rt.id,textIndex:rt.index,title:rt.title,rule:rt.rule,pageSec:sync.sch.sec.readingPage,pages:rt.pages.length,text:rt.pages,shownDuring:'読書 hold'};}
-  state.recording=true;state.dirty=true;event('record_start',{baselineAgeSec:bAge});
+  state.recording=true;state.dirty=true;event('record_start',{baselineAgeSec:bAge});startEstimate(sync);
   if(sync)event(sync.method==='tone'?'sync_tone_start':'manual_start',{t:sync.t0,wallMs:state.session.meta.sync.t0WallMs,...(sync.detail??{})});lockSettings(true);wake();   // 記録中は画面を消さない
   if(bAge>=QUALITY.baselineMaxAgeSec){event('baseline_stale',{baselineAgeSec:bAge});status(`基準（「この姿勢を基準にする」）が ${(bAge/60).toFixed(0)}分前のものです。この回を止めて、基準を取り直してから記録してください。`,true);}
   setRecordingScreen(true,bAge>=QUALITY.baselineMaxAgeSec?bAge:null);
@@ -826,7 +858,7 @@ async function startMic(){
   const det=new ToneDetector(ctx.sampleRate,{start:PP.TONES.start.map(x=>x[0]),end:PP.TONES.end.map(x=>x[0])});
   const onChunk=(samples,tEnd)=>{for(const h of det.push(samples,tEnd))onTone(h);};
   let node,mode;
-  try{await ctx.audioWorklet.addModule('tone-worklet.js?v=0.5.0');node=new AudioWorkletNode(ctx,'tone-tap');mode='audioworklet';
+  try{await ctx.audioWorklet.addModule('tone-worklet.js?v=0.6.0');node=new AudioWorkletNode(ctx,'tone-tap');mode='audioworklet';
     // 塊の最後の標本の時刻 ＝ いま −（音の時計の現在 − その標本の時刻）
     node.port.onmessage=e=>onChunk(e.data.samples,performance.now()-(ctx.currentTime-e.data.endFrame/ctx.sampleRate)*1000);}
   catch{node=ctx.createScriptProcessor(SYNC.toneSamples,1,1);mode='scriptprocessor';node.onaudioprocess=e=>onChunk(Float32Array.from(e.inputBuffer.getChannelData(0)),performance.now());}

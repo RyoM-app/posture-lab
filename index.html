@@ -5,11 +5,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <meta name="theme-color" content="#102c36">
   <title>姿勢ラボ — 実験用プロトタイプ</title>
-  <link rel="stylesheet" href="styles.css?v=0.5.0">
+  <link rel="stylesheet" href="styles.css?v=0.6.0">
 </head>
 <body>
 <main>
-  <header><div><span class="eyebrow">SMARTPHONE POSTURE LAB · 0.5.0</span><h1>姿勢の変化を見る</h1></div><span class="badge">実験用・未検証</span></header>
+  <header><div><span class="eyebrow">SMARTPHONE POSTURE LAB · 0.6.0</span><h1>姿勢の変化を見る</h1></div><span class="badge">実験用・未検証</span></header>
   <p class="intro">前面カメラと端末の動きから、基準姿勢からの変化を記録します。縦持ち・着座で使用してください。</p>
   <section class="card setup">
     <h2>1 <span>カメラとセンサーを開始</span></h2>
@@ -75,7 +75,7 @@
       <p class="note">前回の値を覚えています。2回目以降は条件と回番号だけ変えてください。条件を選ぶと「持ち方」も合わせて切り替わります。ファイル名は <code>P01_fixed1_posture_時刻</code> の形になります。</p>
     </div>
     <div class="input-row">
-      <label>進行表<select id="protocolKind"><option value="stand" selected>固定（スタンド）P-20261119</option><option value="dual">手持ち P-20261119</option><option value="none">なし（すぐに記録、停止は長押し）</option></select></label>
+      <label>進行表<select id="protocolKind"><option value="stand" selected>固定（スタンド）P-20261208</option><option value="dual">手持ち P-20261208</option><option value="none">なし（すぐに記録、停止は長押し）</option></select></label>
       <label>開始の方法<select id="startMethod"><option value="tone" selected>音の合図（CVAカメラの開始の音）</option><option value="manual">手動（2秒長押し → 10秒カウントダウン）</option></select></label>
     </div>
     <p class="note">条件を選ぶと進行表も合わせて切り替わります（固定 → 固定、手持ち → 手持ち）。CVAカメラでも同じ進行表を選んでください。「合図待ちにする」を押すと、全画面の待機画面になり、マイクで CVAカメラの開始の音を待ちます。音を聞くと記録を始め、進行表の最後で自動で停止し、端末内に保存します。音の合図がうまくいかないときは、待機画面の「手動で開始」を2秒長押し → 10秒のカウントダウン → 0 で CVAカメラの記録スタートを押します。</p>
@@ -124,6 +124,6 @@
     <button id="overlayStop" class="rec-stop">記録停止<small>2秒長押し</small></button>
   </div>
 </div>
-<script type="module" src="app.js?v=0.5.0"></script>
+<script type="module" src="app.js?v=0.6.0"></script>
 </body>
 </html>

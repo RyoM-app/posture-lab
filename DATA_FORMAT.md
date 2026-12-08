@@ -1,6 +1,26 @@
-# posture-lab の記録の形式（0.5.0）
+# posture-lab の記録の形式（0.6.0）
 
 対象：posture-lab 0.3.2（2026-11-15）。旧形式は 0.3.1、0.3.0、0.2.1、0.2.0（dual_test3）と 0.1.1（dual_test1・2）。
+
+## 0.6.0 で増えたもの・変わったもの
+
+列・キーは消していない。`frames` の列は最後に6つ増えた。
+
+| どこ | キー | 中身 |
+|---|---|---|
+| `meta.protocolVersion` | 値 | `"P-20261208"`。手持ち（dual）は、最初の基準のあとに「腕を伸ばす」（6秒）と基準（6秒）が入り、**`step` が 01 以降で2つずつずれた**。固定（stand）は P-20261127 と同じ |
+| `frames` | `label` の値 | `腕を伸ばす` が増えた |
+| `frames` | `ipdPx` | 眼間距離（画素）＝ 左右の虹彩の中心（468 と 473）の間隔 ÷ cos(yaw)。yaw は ±40° で打ち切る。基準の値が決まる前から入る |
+| `frames` | `zIpdCm` | 眼間距離から求めた目までの距離（cm）＝ `focalPx × IPD_mm ÷ 10 ÷ ipdPx` |
+| `frames` | `estDTxCm`、`estDTzCm` | 耳珠の移動 ΔT（cm）。地面基準で、x は前、z は上。`ΔT = (E − E₀) + tragus_shift(h − h₀)` |
+| `frames` | `estDhDeg` | 頭の前傾の変化 `h − h₀`（度、下向きが＋）。h は `meta.estimate.hColumn` の列 |
+| `frames` | `estMode` | `fixed`（固定）／`hand`（手持ち）。`meta.holdMode` から決まる |
+| `meta.estimate` | `version`、`mode`、`constants`、`baseline`、`hColumn`、`baselineSource`、`formulas`、`columns`、`note` | 推定の定数（`rEyeToTragusCm`：後ろ 8・下 1、`k`：0.65、`smoothSec`：0.5、`baseWindowSec`：5、`yawClipDeg`：40）と基準の値（`h0`・`beta0`・`Z0`・`y0`・`ipdMm`・`kIpd`・`focalPx`・`frames`・`ipdFrames`・`source`）。`Lcm`・`cva0Deg` は `null`（posture-lab では入力しない） |
+| `events` | `estimate_baseline`／`estimate_baseline_failed` | 基準の値を決めた時点（最初の基準の終わり）。`source`（`protocol_first_base`／`button_baseline`）、`fromSec`・`toSec`（使った窓）、`frames`、`baseline` |
+
+- 基準の値が決まる前（うなずき・最初の基準）のフレームは、`zIpdCm`・`estDTxCm`・`estDTzCm`・`estDhDeg` が `null`。基準の値を決められなかった回（`estimate_baseline_failed`）は最後まで `null`
+- CVA は記録していない。解析で `cvaFixed = atan2(L sin cva0 + estDTzCm, L cos cva0 + estDTxCm)`、`cvaHand = cva0 − k × estDhDeg`、`cvaTilt = cva0 − estDhDeg` を計算する（L と cva0 は CVAカメラの記録から）
+- これらの列は、もとの列（`iris468X` など、`yaw`、`focalPx`、`zFocalCm`、`eyeOffsetYPx`、`deviceTiltFBDeg`、`headInclinationRaw`／`headInclinationFixedUp`、`irisOccluded`）から計算し直せる
 
 ## 0.5.0 で変わったもの
 
