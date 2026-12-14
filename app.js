@@ -1,8 +1,8 @@
-import {rad,deg,clamp,median,sd,mean,faceRotation,headInclination,headInclinationFromUp,measureIris,upFromOrientation,upFromGravity,IRIS_POINTS} from './geometry.js?v=0.6.0';
-import {READING_VERSION,READING_PAGES,READING_TEXTS_VERSION,chooseReadingText} from './reading.js?v=0.6.0';
-import './protocol.js?v=0.6.0';   // 進行表（CVAカメラと同じファイル）。window.POSTURE_PROTOCOL
-import {ToneDetector} from './tone-detect.js?v=0.6.0';
-import {createEstimator,makeBaseline,ipdPx as estIpdPx,ESTIMATE_DEFAULTS} from './estimate.js?v=0.6.0';   // 推定の共通モジュール（posture-vection-lab と同じファイル）
+import {rad,deg,clamp,median,sd,mean,faceRotation,headInclination,headInclinationFromUp,measureIris,upFromOrientation,upFromGravity,IRIS_POINTS} from './geometry.js?v=0.7.0';
+import {READING_VERSION,READING_PAGES,READING_TEXTS_VERSION,chooseReadingText} from './reading.js?v=0.7.0';
+import './protocol.js?v=0.7.0';   // 進行表（CVAカメラと同じファイル）。window.POSTURE_PROTOCOL
+import {ToneDetector} from './tone-detect.js?v=0.7.0';
+import {createEstimator,makeBaseline,ipdPx as estIpdPx,ESTIMATE_DEFAULTS} from './estimate.js?v=0.7.0';   // 推定の共通モジュール（posture-vection-lab と同じファイル）
 const PP=window.POSTURE_PROTOCOL;
 // 0.6.0：進行表 P-20261208（手持ちに「腕を伸ばす」）。推定の共通モジュール estimate.js：耳珠の移動 ΔT（前・上、cm）と頭の前傾の変化 Δh を、フレームごとに記録に足す（画面は変えない。CVA は解析で計算する）
 // 0.5.0：取り直しの短い進行表（待機画面で取り直しコードを入力 → 一覧を確かめてから合図待ち）
@@ -13,7 +13,7 @@ const SYNC={countdownSec:10,toneSamples:2048};
 
 const $=id=>document.getElementById(id), video=$('video'),canvas=$('overlay'),ctx=canvas.getContext('2d');
 const MP_VERSION='1.0.1';
-const APP_VERSION='0.6.0';
+const APP_VERSION='0.7.0';
 const MODEL='https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task';
 const BASE=`https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MP_VERSION}`;
 const n=x=>typeof x==='number'&&Number.isFinite(x)?x:null;
@@ -394,7 +394,7 @@ async function startCalibration(){
   $('calibStart').disabled=true;$('calibCancel').disabled=false;
   $('calibStatus').textContent='OpenCV.js を読み込んでいます（初回は数十秒かかります）…';
   try{
-    const mod=await import('./calib.js?v=0.6.0'),{cv}=await mod.loadOpenCV();
+    const mod=await import('./calib.js?v=0.7.0'),{cv}=await mod.loadOpenCV();
     if(!state.running)return;
     const w=video.videoWidth,h=video.videoHeight,fGuess=w/(2*Math.tan(rad(60)/2));
     const grab=document.createElement('canvas');grab.width=w;grab.height=h;
@@ -730,6 +730,7 @@ function endRecord(reason='user'){
   const tt=state.timetable;state.timetable=null;
   if(reason==='protocol_end'){const s=state.session;archiveSession(s).then(()=>status('進行表の最後まで進み、自動で停止しました。端末内に保存しました。CSV・JSON は「計測CSVを保存」「全記録JSONを保存」で書き出してください。')).catch(e=>status(`自動で停止しましたが、端末内への保存に失敗しました：${e.message} すぐに CSV・JSON を書き出してください。`,true));}
   if(tt)stopMic();
+  autoSaveSession(['exportJson','exportCsv']);   // 0.7.0：自動で保存
   if(tt&&reason!=='protocol_end')status(`進行表の途中で停止しました（${reason==='user'?'長押し':reason}）。端末内に途中まで保存しています。`,reason!=='user');
 }
 longPress($('endRecord'),()=>endRecord());longPress($('overlayStop'),()=>endRecord());
@@ -858,7 +859,7 @@ async function startMic(){
   const det=new ToneDetector(ctx.sampleRate,{start:PP.TONES.start.map(x=>x[0]),end:PP.TONES.end.map(x=>x[0])});
   const onChunk=(samples,tEnd)=>{for(const h of det.push(samples,tEnd))onTone(h);};
   let node,mode;
-  try{await ctx.audioWorklet.addModule('tone-worklet.js?v=0.6.0');node=new AudioWorkletNode(ctx,'tone-tap');mode='audioworklet';
+  try{await ctx.audioWorklet.addModule('tone-worklet.js?v=0.7.0');node=new AudioWorkletNode(ctx,'tone-tap');mode='audioworklet';
     // 塊の最後の標本の時刻 ＝ いま −（音の時計の現在 − その標本の時刻）
     node.port.onmessage=e=>onChunk(e.data.samples,performance.now()-(ctx.currentTime-e.data.endFrame/ctx.sampleRate)*1000);}
   catch{node=ctx.createScriptProcessor(SYNC.toneSamples,1,1);mode='scriptprocessor';node.onaudioprocess=e=>onChunk(Float32Array.from(e.inputBuffer.getChannelData(0)),performance.now());}
@@ -974,4 +975,18 @@ function pinPreview(el,key){
   check();
 }
 pinPreview(document.querySelector('.camera-card .preview'),'posture-lab.previewFolded');
-window.__pl=state;   // 動作確認用
+window.__pl=state;window.__plEnd=endRecord;   // 動作確認用
+
+// 0.7.0：回が終わったら、押さなくても保管（端末の中）と JSON・CSV のダウンロードを始める。失敗したら画面いっぱいに知らせる
+function autoSaveSession(ids){
+  const s=state.session;if(!s)return;
+  const wait=ms=>new Promise(r=>setTimeout(r,ms));
+  archiveSession(s).catch(()=>{}).then(async()=>{
+    try{
+      for(const [i,id] of ids.entries()){if(i)await wait(900);if(state.session!==s||state.recording)return;$('sessionSelect').value='current';$(id).disabled=false;$(id).click();}
+      status(`記録を自動で保存しました（${s.meta.id}）。ファイルが保存されたかは、端末のダウンロードの一覧で確かめてください。`);
+    }catch(e){$('unsavedBig').hidden=false;}
+  });
+}
+$('unsavedSave').addEventListener('click',()=>{$('unsavedBig').hidden=true;$('sessionSelect').value='current';$('exportJson').click();setTimeout(()=>$('exportCsv').click(),900);});
+$('unsavedClose').addEventListener('click',()=>{$('unsavedBig').hidden=true;});
