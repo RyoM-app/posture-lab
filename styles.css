@@ -76,3 +76,11 @@ html.recording .pin-toggle,html.waiting .pin-toggle{display:none}
 .unsaved-big h2{font-size:26px;margin:0 0 12px}
 .unsaved-big p{font-size:16px;line-height:1.6}
 .unsaved-big button{display:block;width:100%;max-width:420px;margin:12px auto;min-height:64px;font-size:20px}
+/* 0.8.0：条件を大きく 1 行で（手持ちは色を変える）・音で条件を切り替えたときの表示 */
+.cond-big{margin:.6rem 0;padding:.6rem .8rem;border-radius:10px;font-size:1.35rem;font-weight:800;background:#e3f1f6;color:#0d3b4a;border:2px solid #4b97ad}
+.cond-big.c-hand{background:#fff1d6;color:#7a4300;border-color:#e09a2a}
+.cond-big.c-practice{background:#eee;color:#444;border-color:#999}
+.wait-cond.hand{color:#ffb84d}
+.wait-status.warn-big{color:#fff;background:#b3261e;padding:.6rem;border-radius:8px;font-size:1.2rem;font-weight:700}
+.tone-switch-big{position:fixed;left:4%;right:4%;top:30%;z-index:50;margin:0;padding:1.2rem;border-radius:14px;background:#fff1d6;color:#7a4300;border:3px solid #e09a2a;font-size:1.6rem;font-weight:800;text-align:center;box-shadow:0 8px 30px rgba(0,0,0,.35)}
+.tone-switch-big[hidden]{display:none}

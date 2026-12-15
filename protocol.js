@@ -27,11 +27,27 @@
     stopAfterEndTone: 2,// 終了の音の鳴り始め → 記録の停止（posture-lab が終了の音を聞けるように）
   };
   // 開始・終了の音：[周波数 Hz, 長さ 秒] の並び。声と区別できるよう、純音を3つ続ける
+  // 2026-12-16（段階 1）：開始の音を条件ごとに分けた。start は固定（stand）の開始、startHand は手持ち（dual）の開始。
+  // posture-lab は聞いた音の条件に合わせる（CVAカメラを正とする）。v1Start・v1End・reply は段階 2・3 で使う予定（まだ鳴らさない）
   const TONES = {
     start: [[1500, 0.2], [2500, 0.2], [1500, 0.2]],
+    startHand: [[1500, 0.2], [3500, 0.2], [1500, 0.2]],
     end: [[2500, 0.2], [1500, 0.2], [2500, 0.2]],
+    v1Start: [[3500, 0.2], [2500, 0.2], [3500, 0.2]],
+    v1End: [[2500, 0.2], [3500, 0.2], [2500, 0.2]],
+    reply: [[3500, 0.2], [1500, 0.2]],
     gain: 0.6,
   };
+  // 音の並びと用途（記録の meta に書く）
+  const TONE_USE = {
+    start: '固定（stand）の開始。CVAカメラが鳴らし、posture-lab が聞く',
+    startHand: '手持ち（dual）の開始。CVAカメラが鳴らし、posture-lab が聞く',
+    end: '固定・手持ちの終了。CVAカメラが鳴らし、posture-lab が聞く',
+    v1Start: 'V1 の本番の開始（段階 3、まだ使わない）',
+    v1End: 'V1 の本番の終了（段階 3、まだ使わない）',
+    reply: '返事（段階 2・3、まだ使わない）',
+  };
+  const START_TONE_FOR = { stand: 'start', dual: 'startHand' };   // 進行表の種類 → 開始の音
   // 読み上げ（P-20261208）。基準は最初・途中とも同じ文（「基準」という言葉は被験者に説明していないため）
   const SAY = {
     nod: '大きく、素早く1回うなずいてください',
@@ -135,7 +151,7 @@
     return { seg: null, phase: tSec < schedule.segments[0].guideStart ? 'lead' : tSec < schedule.stopAt ? 'ending' : 'done' };
   }
   const NAMES = { stand: '固定（スタンド）', dual: '手持ち' };
-  const api = { PROTOCOL_VERSION, SEC, TONES, SAY, LONG_GUIDE, NAMES, buildSchedule, segmentAt, buildRetake, retakeCode, parseRetakeCode, selectable };
+  const api = { PROTOCOL_VERSION, SEC, TONES, TONE_USE, START_TONE_FOR, SAY, LONG_GUIDE, NAMES, buildSchedule, segmentAt, buildRetake, retakeCode, parseRetakeCode, selectable };
   root.POSTURE_PROTOCOL = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : window);

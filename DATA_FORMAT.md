@@ -2,6 +2,14 @@
 
 対象：posture-lab 0.3.2（2026-11-15）。旧形式は 0.3.1、0.3.0、0.2.1、0.2.0（dual_test3）と 0.1.1（dual_test1・2）。
 
+## 0.8.0 で増えたもの・変わったもの（既存のキーは消していない）
+- `meta.subject.attempt`：この端末で、同じ被験者・条件の何回目の試みか。`meta.subject.run` は使わない（null）
+- ファイル名（`meta.id`）：`被験者ID_条件_posture_開始時刻`（取り直しは末尾に `_retake`）。`meta.retake.of` は `被験者ID_条件`
+- `meta.conditionFromTone`：開始の音に合わせて条件を切り替えたとき `{from:{condition,holdMode,protocolKind}, to:{…}, tone, note}`。切り替えなかったら null
+- イベント `condition_from_tone`（同じ中身）。`sync_tone_start` と `sync_tone_start_heard` に `tone`（`start`＝固定の開始／`startHand`＝手持ちの開始）
+- `meta.tones`：音の並びと用途（CVAカメラの DATA_FORMAT と同じ。固定の開始 1500-2500-1500／手持ちの開始 1500-3500-1500／終了 2500-1500-2500／V1 の開始 3500-2500-3500・V1 の終了 2500-3500-2500・返事 3500-1500 はまだ使わない）
+- `meta.reading.rule`：`(subjectNumber - 1) * 3 + (k - 1) mod 6`、k は固定 1・手持ち 2・練習 3
+
 ## 0.6.0 で増えたもの・変わったもの
 
 列・キーは消していない。`frames` の列は最後に6つ増えた。
