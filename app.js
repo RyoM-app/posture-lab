@@ -1,8 +1,8 @@
-import {rad,deg,clamp,median,sd,mean,faceRotation,headInclination,headInclinationFromUp,measureIris,upFromOrientation,upFromGravity,IRIS_POINTS} from './geometry.js?v=0.8.0';
-import {READING_VERSION,READING_PAGES,READING_TEXTS_VERSION,chooseReadingText} from './reading.js?v=0.8.0';
-import './protocol.js?v=0.8.0';   // 進行表（CVAカメラと同じファイル）。window.POSTURE_PROTOCOL
-import {ToneDetector} from './tone-detect.js?v=0.8.0';
-import {createEstimator,makeBaseline,ipdPx as estIpdPx,ESTIMATE_DEFAULTS} from './estimate.js?v=0.8.0';   // 推定の共通モジュール（posture-vection-lab と同じファイル）
+import {rad,deg,clamp,median,sd,mean,faceRotation,headInclination,headInclinationFromUp,measureIris,upFromOrientation,upFromGravity,IRIS_POINTS} from './geometry.js?v=0.9.0';
+import {READING_VERSION,READING_PAGES,READING_TEXTS_VERSION,chooseReadingText} from './reading.js?v=0.9.0';
+import './protocol.js?v=0.9.0';   // 進行表（CVAカメラと同じファイル）。window.POSTURE_PROTOCOL
+import {ToneDetector} from './tone-detect.js?v=0.9.0';
+import {createEstimator,makeBaseline,ipdPx as estIpdPx,ESTIMATE_DEFAULTS} from './estimate.js?v=0.9.0';   // 推定の共通モジュール（posture-vection-lab と同じファイル）
 const PP=window.POSTURE_PROTOCOL;
 // 0.6.0：進行表 P-20261208（手持ちに「腕を伸ばす」）。推定の共通モジュール estimate.js：耳珠の移動 ΔT（前・上、cm）と頭の前傾の変化 Δh を、フレームごとに記録に足す（画面は変えない。CVA は解析で計算する）
 // 0.5.0：取り直しの短い進行表（待機画面で取り直しコードを入力 → 一覧を確かめてから合図待ち）
@@ -13,7 +13,7 @@ const SYNC={countdownSec:10,toneSamples:2048};
 
 const $=id=>document.getElementById(id), video=$('video'),canvas=$('overlay'),ctx=canvas.getContext('2d');
 const MP_VERSION='1.0.1';
-const APP_VERSION='0.8.0';
+const APP_VERSION='0.9.0';
 const MODEL='https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task';
 const BASE=`https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MP_VERSION}`;
 const n=x=>typeof x==='number'&&Number.isFinite(x)?x:null;
@@ -400,7 +400,7 @@ async function startCalibration(){
   $('calibStart').disabled=true;$('calibCancel').disabled=false;
   $('calibStatus').textContent='OpenCV.js を読み込んでいます（初回は数十秒かかります）…';
   try{
-    const mod=await import('./calib.js?v=0.8.0'),{cv}=await mod.loadOpenCV();
+    const mod=await import('./calib.js?v=0.9.0'),{cv}=await mod.loadOpenCV();
     if(!state.running)return;
     const w=video.videoWidth,h=video.videoHeight,fGuess=w/(2*Math.tan(rad(60)/2));
     const grab=document.createElement('canvas');grab.width=w;grab.height=h;
@@ -595,11 +595,9 @@ function lockSettings(locked){for(const id of ['hfov','irisMm','knownDistance','
 $('record').addEventListener('click',()=>{
   if(state.recording||state.recordStarting||!state.running||!state.baseline)return;
   const subj=subjectForm(),bad=checkSubject(subj);if(bad){status(bad,true);return;}
-  if(state.dirty){
-    state.awaitingNext=true;$('nextRecordPanel').hidden=false;$('record').disabled=true;
-    $('nextRecordNote').textContent=state.session?.meta.exports?.csvRequestedAt?'CSVの保存操作は済んでいます。全記録JSONの保存操作はまだ行われていません。':'前回の記録の保存操作はまだ行われていません。';
-    return;
-  }
+  // 0.9.0：前の回が未保存（「保存できた」を押していない）なら、大きく止める
+  const last=state.session;
+  if(last&&!state.recording&&SAVE_GATE.isUnsaved(last.meta)){SAVE_GATE.guard(saveItem(last)).then(go=>{if(go)startRecording();});return;}
   startRecording();
 });
 function dismissNextRecord(){state.awaitingNext=false;$('nextRecordPanel').hidden=true;}
@@ -656,6 +654,7 @@ function beginSession(sync=null){
     holdMode:$('holdMode').value,setup:state.baseline?.setup??null,focal:(()=>{const f=focal();return {focalPx:f.f,source:f.source,resolutionMismatch:!!f.mismatch};})(),cameraCalibration:(()=>{const c=loadCameraCalibration();if(!c)return null;const{views,...rest}=c;return rest;})(),
     units:{time:'milliseconds relative to performance.timeOrigin',videoTime:'seconds in video timeline; not hardware exposure timestamp',angles:'degrees',distance:'cm',iris:'source image px',acceleration:'m/s^2',rotationRate:'deg/s'},
     limitations:['unvalidated prototype','portrait front camera only','orientation matched by latest receive time, not hardware synchronization','provisional CVA model is not an observed anatomical CVA','iris distance does not separate phone motion from head motion'],qualityRules:{orientationMaxAgeMs:250,yawMaxDeg:25,pitchMaxDeg:40,rollMaxDeg:25,irisMinPx:5,minEyeAspectRatio:.12,minLeftRightRatio:.65}},frames:[],motion:[],orientation:[],events:[],inputs:recentInputs()};
+  SAVE_GATE.mark(state.session.meta);   // 0.9.0：「保存できた」を押すまで未保存
   state.saved={frames:0,motion:0,orientation:0,events:0,inputs:0};state.chunk=1;state.standWatch={moved:false,count:0,max:0,maxAtSec:null,ref:null,acc:[0,0,0],n:0};$('qualityBox').hidden=true;
   const bAge=(state.session.meta.start-state.baseline.t)/1000;state.session.meta.baselineAgeSec=bAge;
   state.timetable=sync?{sch:sync.sch,t0:sync.t0,method:sync.method,lastKey:null,page:null}:null;state.screen='mark';
@@ -743,7 +742,7 @@ function endRecord(reason='user'){
   const tt=state.timetable;state.timetable=null;
   if(reason==='protocol_end'){const s=state.session;archiveSession(s).then(()=>status('進行表の最後まで進み、自動で停止しました。端末内に保存しました。CSV・JSON は「計測CSVを保存」「全記録JSONを保存」で書き出してください。')).catch(e=>status(`自動で停止しましたが、端末内への保存に失敗しました：${e.message} すぐに CSV・JSON を書き出してください。`,true));}
   if(tt)stopMic();
-  autoSaveSession(['exportJson','exportCsv']);   // 0.7.0：自動で保存
+  offerSave(state.session);   // 0.9.0：自動では保存しない。画面を覆う「記録を保存する」を押して JSON 1 つだけ保存する
   if(tt&&reason!=='protocol_end')status(`進行表の途中で停止しました（${reason==='user'?'長押し':reason}）。端末内に途中まで保存しています。`,reason!=='user');
 }
 longPress($('endRecord'),()=>endRecord());longPress($('overlayStop'),()=>endRecord());
@@ -810,7 +809,7 @@ function refreshSessionSelect(){
   for(const [id,s] of [...state.archives].reverse()){
     if(id===state.session?.meta.id)continue;
     const when=new Date(s.meta.createdAt).toLocaleString('ja-JP');
-    $('sessionSelect').add(new Option(`${when} / ${s.frames.length}件（退避済み）`,id));
+    $('sessionSelect').add(new Option(`${SAVE_GATE.isUnsaved(s.meta)?'【未保存】':''}${when} / ${s.frames.length}件（退避済み）`,id));
   }
   if([...$('sessionSelect').options].some(o=>o.value===previous))$('sessionSelect').value=previous;
   $('sessionSelect').disabled=state.recording||state.recordStarting||(!state.session&&!state.archives.size);
@@ -851,7 +850,10 @@ let recovery=null;
 readRecovery().then(chunks=>{if(chunks.length&&chunks[0].meta){recovery=chunks;$('recover').hidden=false;}}).catch(()=>{});
 db().then(d=>new Promise((resolve,reject)=>{
   const r=d.transaction('archives').objectStore('archives').getAll();r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);
-})).then(items=>{for(const item of items)if(!state.archives.has(item.id))state.archives.set(item.id,item.session);refreshSessionSelect();}).catch(()=>{});
+})).then(items=>{for(const item of items)if(!state.archives.has(item.id))state.archives.set(item.id,item.session);refreshSessionSelect();
+  // 0.9.0：開いたときに未保存の回があれば、最初に大きく知らせる（一覧から 1 回押せば JSON を保存できる）
+  const un=[...state.archives.values()].filter(x=>SAVE_GATE.isUnsaved(x.meta)&&x!==state.session);if(un.length)SAVE_GATE.notice(un.map(saveItem));
+}).catch(()=>{});
 function recoveredSession(){
   const result={meta:{...recovery[0].meta,recovered:true},frames:[],motion:[],orientation:[],events:[],inputs:[]};
   for(const c of recovery.slice(1))for(const k of ['frames','motion','orientation','events','inputs'])result[k].push(...(c[k]||[]));
@@ -872,7 +874,7 @@ async function startMic(){
   const det=new ToneDetector(ctx.sampleRate,{start:PP.TONES.start.map(x=>x[0]),startHand:PP.TONES.startHand.map(x=>x[0]),end:PP.TONES.end.map(x=>x[0])});   // 0.8.0：手持ちの開始の音も聞く
   const onChunk=(samples,tEnd)=>{for(const h of det.push(samples,tEnd))onTone(h);};
   let node,mode;
-  try{await ctx.audioWorklet.addModule('tone-worklet.js?v=0.8.0');node=new AudioWorkletNode(ctx,'tone-tap');mode='audioworklet';
+  try{await ctx.audioWorklet.addModule('tone-worklet.js?v=0.9.0');node=new AudioWorkletNode(ctx,'tone-tap');mode='audioworklet';
     // 塊の最後の標本の時刻 ＝ いま −（音の時計の現在 − その標本の時刻）
     node.port.onmessage=e=>onChunk(e.data.samples,performance.now()-(ctx.currentTime-e.data.endFrame/ctx.sampleRate)*1000);}
   catch{node=ctx.createScriptProcessor(SYNC.toneSamples,1,1);mode='scriptprocessor';node.onaudioprocess=e=>onChunk(Float32Array.from(e.inputBuffer.getChannelData(0)),performance.now());}
@@ -1021,3 +1023,16 @@ function autoSaveSession(ids){
 }
 $('unsavedSave').addEventListener('click',()=>{$('unsavedBig').hidden=true;$('sessionSelect').value='current';$('exportJson').click();setTimeout(()=>$('exportCsv').click(),900);});
 $('unsavedClose').addEventListener('click',()=>{$('unsavedBig').hidden=true;});
+
+// 0.9.0：回が終わったときの保存（save-gate.js）。JSON 1 つだけ。押した操作の中で保存を始める
+function saveItem(s){
+  return {name:`${s.meta.id}.json`,label:`${s.meta.id}（${new Date(s.meta.createdAt).toLocaleString('ja-JP')}）`,
+    getText:()=>JSON.stringify(s),
+    onRequested:r=>{const c=SAVE_GATE.mark(s.meta);c.requestedAt=new Date().toISOString();c.method=r;if(r!=='cancelled'&&r!=='error')exportRequested(s,'json');else if(state.archives.has(s.meta.id))archiveSession(s).catch(()=>{});},
+    onConfirmed:()=>{SAVE_GATE.mark(s.meta).confirmedAt=new Date().toISOString();if(s===state.session){state.dirty=false;checkpoint();}archiveSession(s).catch(()=>{});refreshSessionSelect();status(`保存できたことを記録しました（${s.meta.id}）。`);}};
+}
+function offerSave(s){
+  if(!s)return;
+  archiveSession(s).catch(()=>{});   // 先に端末の中へ保管する
+  SAVE_GATE.offer(saveItem(s)).then(r=>{if(r==='later')status(`この回はまだ保存されていません（${s.meta.id}）。「全記録JSONを保存」か、次の回の前に出る画面から保存してください。`,true);});
+}

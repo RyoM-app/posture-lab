@@ -2,6 +2,10 @@
 
 対象：posture-lab 0.3.2（2026-11-15）。旧形式は 0.3.1、0.3.0、0.2.1、0.2.0（dual_test3）と 0.1.1（dual_test1・2）。
 
+## 0.9.0 で増えたもの・変わったもの（既存のキーは消していない）
+- `meta.saveConfirm`：`{ rule: 'SG-20261216', requestedAt, method, confirmedAt }`。`method` は `shared`（共有の画面）・`downloaded`・`cancelled`。`confirmedAt` は実験者が「保存できた」を押した時刻（保存したファイルの中では、押す前に書き出すので null のまま。端末の保管の中の記録に入る）。null の回は未保存として扱う
+- 回の終わりに自動で出すファイルはなくした。保存は JSON 1 つ（`<meta.id>.json`）だけ
+
 ## 0.8.0 で増えたもの・変わったもの（既存のキーは消していない）
 - `meta.subject.attempt`：この端末で、同じ被験者・条件の何回目の試みか。`meta.subject.run` は使わない（null）
 - ファイル名（`meta.id`）：`被験者ID_条件_posture_開始時刻`（取り直しは末尾に `_retake`）。`meta.retake.of` は `被験者ID_条件`
